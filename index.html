@@ -1,0 +1,351 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Mario Online</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #10182c;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+h1 { margin: 14px 0 5px; color: #ffd447; }
+#info { margin: 8px; }
+canvas {
+  display: block;
+  width: min(96vw, 950px);
+  height: auto;
+  margin: 12px auto;
+  border: 3px solid white;
+  border-radius: 12px;
+  background: #78d7ff;
+}
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 12px;
+}
+button {
+  background: #ffbd35;
+  border: 0;
+  border-radius: 12px;
+  padding: 15px 23px;
+  font-size: 20px;
+  font-weight: bold;
+  cursor: pointer;
+  touch-action: none;
+}
+button:active { background: #ff7b32; }
+</style>
+</head>
+<body>
+<h1>🍄 MINI MARIO</h1>
+<div id="info">Монеты: <span id="score">0</span></div>
+
+<canvas id="game" width="900" height="500"></canvas>
+
+<div class="controls">
+  <button id="left">⬅️</button>
+  <button id="jump">⬆️ Прыжок</button>
+  <button id="right">➡️</button>
+</div>
+
+<p>Управление: стрелки или A / D, прыжок — пробел.</p>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const player = {
+  x: 70, y: 350, w: 34, h: 46,
+  vx: 0, vy: 0, speed: 4,
+  grounded: false
+};
+
+const platforms = [
+  {x:0, y:455, w:900, h:45},
+  {x:180, y:365, w:150, h:18},
+  {x:390, y:300, w:150, h:18},
+  {x:620, y:235, w:150, h:18},
+  {x:790, y:365, w:110, h:18}
+];
+
+let coins = [
+  {x:230,y:325,taken:false},
+  {x:440,y:260,taken:false},
+  {x:670,y:195,taken:false},
+  {x:830,y:325,taken:false}
+];
+
+let score = 0;
+let keys = {};
+let camera = 0;
+
+function keyDown(e) {
+  keys[e.key.toLowerCase()] = true;
+  if ([" ","arrowup","arrowleft","arrowright"].includes(e.key.toLowerCase())) e.preventDefault();
+}
+function keyUp(e) {
+  keys[e.key.toLowerCase()] = false;
+}
+document.addEventListener("keydown", keyDown);
+document.addEventListener("keyup", keyUp);
+
+function holdButton(id, key) {
+  const b = document.getElementById(id);
+  b.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    keys[key] = true;
+  });
+  for (const event of ["pointerup","pointerleave","pointercancel"]) {
+    b.addEventListener(event, () => keys[key] = false);
+  }
+}
+holdButton("left","arrowleft");
+holdButton("right","arrowright");
+holdButton("jump"," ");
+
+function update() {
+  player.vx = 0;
+
+  if (keys["arrowleft"] || keys["a"]) player.vx = -player.speed;
+  if (keys["arrowright"] || keys["d"]) player.vx = player.speed;
+
+  if ((keys[" "] || keys["arrowup"] || keys["w"]) && player.grounded) {
+    player.vy = -12;
+    player.grounded = false;
+  }
+
+  player.x += player.vx;
+  player.y += player.vy;
+  player.vy += 0.55;
+
+  player.grounded = false;
+
+  for (const p of platforms) {
+    if (
+      player.vy >= 0 &&
+      player.x + player.w > p.x &&
+      player.x < p.x + p.w &&
+      player.y + player.h >= p.y &&
+      player.y + player.h - player.vy <= p.y
+    ) {
+      player.y = p.y - player.h;
+      player.vy = 0;
+      player.grounded = true;
+    }
+  }
+
+  if (player.x < 0) player.x = 0;
+  if (player.x + player.w > canvas.width) player.x = canvas.width - player.w;
+
+  for (const c of coins) {
+    if (!c.taken &&
+      player.x < c.x + 12 &&
+      player.x + player.w > c.x - 12 &&
+      player.y < c.y + 12 &&
+      player.y + player.h > c.y - 12) {
+      c.taken = true;
+      score++;
+      document.getElementById("score").textContent = score;
+    }
+  }
+
+  if (player.y > canvas.height + 50) {
+    player.x = 70;
+    player.y = 350;
+    player.vy = 0;
+  }
+}
+
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // Небо
+  ctx.fillStyle = "#78d7ff";
+  ctx.fillRect(0,0,900,500);
+
+  // Облака
+  ctx.fillStyle = "white";
+  for (const [x,y] of [[100,80],[400,110],[720,70]]) {
+    ctx.beginPath();
+    ctx.arc(x,y,22,0,Math.PI*2);
+    ctx.arc(x+25,y-10,27,0,Math.PI*2);
+    ctx.arc(x+50,y,20,0,Math.PI*2);
+    ctx.fill();
+  }
+
+  // Холмы
+  ctx.fillStyle = "#55c96b";
+  for (const x of [80,350,680]) {
+    ctx.beginPath();
+    ctx.arc(x,455,90,Math.PI,0);
+    ctx.fill();
+  }
+
+  // Платформы
+  for (const p of platforms) {
+    ctx.fillStyle = "#9b552c";
+    ctx.fillRect(p.x,p.y,p.w,p.h);
+    ctx.fillStyle = "#42c653";
+    ctx.fillRect(p.x,p.y,p.w,7);
+  }
+
+  // Монеты
+  for (const c of coins) {
+    if (c.taken) continue;
+    ctx.fillStyle = "#ffcc22";
+    ctx.beginPath();
+    ctx.arc(c.x,c.y,11,0,Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = "#e58b00";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // Персонаж
+  ctx.fillStyle = "#e53935";
+  ctx.fillRect(player.x,player.y,player.w,player.h);
+
+  // Шапка
+  ctx.fillStyle = "#b91524";
+  ctx.fillRect(player.x-3,player.y-5,player.w+6,10);
+
+  // Лицо
+  ctx.fillStyle = "#ffcf9c";
+  ctx.fillRect(player.x+7,player.y+9,22,17);
+
+  // Глаза
+  ctx.fillStyle = "#172033";
+  ctx.fillRect(player.x+21,player.y+13,4,5);
+
+  // Ноги
+  ctx.fillStyle = "#263b92";
+  ctx.fillRect(player.x+3,player.y+34,12,12);
+  ctx.fillRect(player.x+20,player.y+34,12,12);
+
+  requestAnimationFrame(loop);
+}
+
+
+  
+function update() {
+  const prevX = player.x;
+  const prevY = player.y;
+
+  player.vx = 0;
+
+  if (keys["arrowleft"] || keys["a"]) {
+    player.vx = -player.speed;
+  }
+
+  if (keys["arrowright"] || keys["d"]) {
+    player.vx = player.speed;
+  }
+
+  if (
+    (keys[" "] || keys["arrowup"] || keys["w"]) &&
+    player.grounded
+  ) {
+    player.vy = -12;
+    player.grounded = false;
+  }
+
+  // Движение по горизонтали
+  player.x += player.vx;
+
+  // Столкновения со стенами и боками платформ
+  for (const p of platforms) {
+    if (
+      player.y + player.h > p.y &&
+      player.y < p.y + p.h &&
+      player.x + player.w > p.x &&
+      player.x < p.x + p.w
+    ) {
+      if (player.vx > 0) {
+        player.x = p.x - player.w;
+      } else if (player.vx < 0) {
+        player.x = p.x + p.w;
+      }
+    }
+  }
+
+  // Движение по вертикали
+  player.y += player.vy;
+  player.vy += 0.55;
+
+  player.grounded = false;
+
+  // Столкновения сверху и снизу платформ
+  for (const p of platforms) {
+    const overlapsX =
+      player.x + player.w > p.x &&
+      player.x < p.x + p.w;
+
+    if (!overlapsX) continue;
+
+    // Приземление на платформу
+    if (
+      player.vy >= 0 &&
+      prevY + player.h <= p.y &&
+      player.y + player.h >= p.y
+    ) {
+      player.y = p.y - player.h;
+      player.vy = 0;
+      player.grounded = true;
+    }
+
+    // Удар головой о нижнюю часть платформы
+    else if (
+      player.vy < 0 &&
+      prevY >= p.y + p.h &&
+      player.y <= p.y + p.h
+    ) {
+      player.y = p.y + p.h;
+      player.vy = 0;
+    }
+  }
+
+  // Границы уровня
+  if (player.x < 0) player.x = 0;
+  if (player.x + player.w > canvas.width) {
+    player.x = canvas.width - player.w;
+  }
+
+  // Сбор монет
+  for (const c of coins) {
+    if (
+      !c.taken &&
+      player.x < c.x + 12 &&
+      player.x + player.w > c.x - 12 &&
+      player.y < c.y + 12 &&
+      player.y + player.h > c.y - 12
+    ) {
+      c.taken = true;
+      score++;
+      document.getElementById("score").textContent = score;
+    }
+  }
+
+  // Возвращение после падения
+  if (player.y > canvas.height + 50) {
+    player.x = 70;
+    player.y = 350;
+    player.vy = 0;
+  }
+}
+function loop() {
+    update();
+  draw();
+}
+
+loop();
+</script>
+</body>
+</html>

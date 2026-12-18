@@ -1,0 +1,493 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Mario Online — 2.5D</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;background:#101b32;color:white;
+  font-family:Arial,sans-serif;text-align:center;
+  overflow-x:hidden
+}
+h1{margin:14px 0 4px;color:#ffd34e}
+#hud{display:flex;justify-content:center;gap:25px;padding:8px;font-weight:bold}
+#game{display:block;width:min(96vw,1100px);height:auto;margin:auto;border:3px solid #fff;border-radius:14px}
+.controls{display:flex;justify-content:center;gap:14px;margin:12px}
+button{
+  border:0;border-radius:13px;padding:15px 25px;
+  background:#ffc43b;font-size:20px;font-weight:bold;
+  touch-action:none
+}
+button:active{background:#ff843c}
+small{color:#cbd6e8}
+</style>
+</head>
+<body>
+<h1>🍄 MINI MARIO ONLINE</h1>
+<div id="hud">
+  <span>🪙 Монеты: <b id="score">0</b></span>
+  <span>🌍 Уровень 1</span>
+</div>
+
+<div id="online-menu">
+  <button id="create-room">Создать комнату</button>
+  <input id="room-code" placeholder="Код комнаты" maxlength="4">
+  <button id="join-room">Войти в комнату</button>
+  <p id="room-status">Ты не подключён к комнате</p>
+</div>
+
+<canvas id="game"></canvas>
+<div class="controls">
+  <button id="left">⬅️</button>
+  <button id="jump">⬆️ Прыжок</button>
+  <button id="right">➡️</button>
+</div>
+<small>Управление: A / D или стрелки. Прыжок — пробел.</small>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module">
+import * as THREE from
+"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+const socket = io();
+
+const roomStatus = document.querySelector("#room-status");
+
+document.querySelector("#create-room").onclick = () => {
+ socket.emit("createRoom");
+};
+
+document.querySelector("#join-room").onclick = () => {
+ const code = document.querySelector("#room-code").value;
+ socket.emit("joinRoom", code);
+};
+
+socket.on("roomCreated", code => {
+ roomStatus.textContent = "Комната создана! Код: " + code;
+});
+
+socket.on("roomJoined", code => {
+ roomStatus.textContent = "Ты вошёл в комнату: " + code;
+});
+
+socket.on("joinError", message => {
+ roomStatus.textContent = message;
+});
+const canvas=document.querySelector("#game");
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(1000,560,false);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x83d9ff);
+scene.fog=new THREE.Fog(0x83d9ff,25,65);
+
+const camera=new THREE.PerspectiveCamera(42,1000/560,0.1,100);
+camera.position.set(0,6,19);
+camera.lookAt(0,2,0);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x597c55,2));
+
+const sun=new THREE.DirectionalLight(0xffffff,2.5);
+sun.position.set(-5,12,8);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+scene.add(sun);
+
+function material(color,roughness=0.85){
+ return new THREE.MeshStandardMaterial({color,roughness});
+}
+
+const grass=material(0x46bd48);
+const dirt=material(0x92502c);
+const darkGreen=material(0x238b43);
+const red=material(0xe83232);
+const blue=material(0x2454c8);
+const skin=material(0xffc28e);
+const gold=material(0xffcc25,0.35);
+
+function box(x,y,z,w,h,d,mat){
+ const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+ mesh.position.set(x,y,z);
+ mesh.castShadow=true;
+ mesh.receiveShadow=true;
+ scene.add(mesh);
+ return mesh;
+}
+
+// Облака
+for(let i=0;i<12;i++){
+ const cloud=new THREE.Group();
+ const x=(i%6)*9-22;
+ const y=5+Math.floor(i/6)*3;
+ for(let j=0;j<3;j++){
+  const puff=new THREE.Mesh(
+   new THREE.SphereGeometry(0.65+Math.random()*0.3,16,12),
+   material(0xffffff)
+  );
+  puff.position.set(j*0.8,Math.random()*0.3,0);
+  cloud.add(puff);
+ }
+ cloud.position.set(x,y,-7);
+ scene.add(cloud);
+}
+
+// Далёкие зелёные холмы
+for(let i=0;i<10;i++){
+ const hill=new THREE.Mesh(
+  new THREE.SphereGeometry(3,24,16),
+  material(0x65c77a)
+ );
+ hill.scale.set(1.7,0.55,0.35);
+ hill.position.set(i*7-30,-1.3,-5);
+ scene.add(hill);
+}
+
+// Платформы. Указана высота верхней поверхности.
+const platforms=[
+ {x:0,top:0,w:60},
+ {x:7,top:2.2,w:4},
+ {x:13,top:3.9,w:4},
+ {x:19,top:2.2,w:4},
+ {x:25,top:4.1,w:4},
+ {x:32,top:0,w:12}
+];
+
+for(const p of platforms){
+ box(p.x,p.top-0.45,-1,p.w,0.9,3.2,dirt);
+ box(p.x,p.top-0.03,-1,p.w,0.18,3.35,grass);
+
+}
+
+// Блоки
+const blocks=[
+ {x:4,y:2.5},
+ {x:10,y:4.5},
+ {x:17,y:4.5},
+ {x:27,y:4.5}
+];
+
+for(const b of blocks){
+ const cube=box(b.x,b.y,0,1.15,1.15,1.15,gold);
+ cube.userData.bonus=true;
+}
+
+// Создаём персонажа
+const player=new THREE.Group();
+scene.add(player);
+
+const body=new THREE.Mesh(
+ new THREE.CapsuleGeometry(0.42,0.65,5,12),red
+);
+body.position.y=0.95;
+body.castShadow=true;
+player.add(body);
+
+const head=new THREE.Mesh(
+ new THREE.SphereGeometry(0.48,24,18),skin
+);
+head.position.set(0,1.75,0);
+head.castShadow=true;
+player.add(head);
+
+const hat=new THREE.Mesh(
+ new THREE.CylinderGeometry(0.47,0.52,0.2,24),red
+);
+hat.position.set(0,2.16,0);
+player.add(hat);
+
+const brim=new THREE.Mesh(
+ new THREE.BoxGeometry(0.95,0.12,0.55),red
+);
+brim.position.set(0,2.08,0.2);
+player.add(brim);
+
+const eyeMat=material(0x151515);
+for(const x of [-0.16,0.16]){
+ const eye=new THREE.Mesh(
+  new THREE.SphereGeometry(0.055,12,12),eyeMat
+ );
+ eye.position.set(x,1.83,0.43);
+ player.add(eye);
+}
+
+for(const x of [-0.23,0.23]){
+ const boot=new THREE.Mesh(
+  new THREE.BoxGeometry(0.35,0.25,0.55),
+  material(0x58351e)
+ );
+ boot.position.set(x,0.22,0.08);
+ player.add(boot);
+}
+
+player.position.set(-3,0,0);
+
+// Другие игроки
+const otherPlayers = {};
+
+socket.on("playersUpdate", players => {
+  for (const [id, data] of Object.entries(players)) {
+    if (id === socket.id) continue;
+
+    if (!otherPlayers[id]) {
+      const character = new THREE.Group();
+
+      const otherBody = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.42, 0.65, 5, 12),
+        material(0x2454c8)
+      );
+      otherBody.position.y = 0.95;
+      character.add(otherBody);
+
+      const otherHead = new THREE.Mesh(
+        new THREE.SphereGeometry(0.48, 24, 18),
+        skin
+      );
+      otherHead.position.y = 1.75;
+      character.add(otherHead);
+
+      scene.add(character);
+      otherPlayers[id] = character;
+    }
+
+    otherPlayers[id].position.set(data.x, data.y, -0.5);
+  }
+
+  // Удаляем персонажей отключившихся игроков
+  for (const id of Object.keys(otherPlayers)) {
+    if (!players[id]) {
+      scene.remove(otherPlayers[id]);
+      delete otherPlayers[id];
+    }
+  }
+});
+
+// Монеты
+const coins=[];
+for(const [x,y] of [[3,2],[7,3.4],[13,5.1],[19,3.4],[25,5.3],[30,2]]){
+ const coin=new THREE.Mesh(
+  new THREE.TorusGeometry(0.35,0.12,12,24),gold
+ );
+ coin.position.set(x,y,0.3);
+ scene.add(coin);
+ coins.push(coin);
+}
+
+// Физика
+let vy=0;
+let grounded=false;
+let score=0;
+const keys={};
+const speed=0.13;
+const gravity=0.018;
+const jumpPower=0.38;
+
+function press(name){
+ keys[name]=true;
+}
+function release(name){
+ keys[name]=false;
+}
+
+document.addEventListener("keydown",e=>{
+ const k=e.key.toLowerCase();
+ keys[k]=true;
+ if([" ","arrowleft","arrowright","arrowup"].includes(k))e.preventDefault();
+});
+document.addEventListener("keyup",e=>{
+ keys[e.key.toLowerCase()]=false;
+});
+
+function bindButton(id,key){
+ const b=document.getElementById(id);
+ b.addEventListener("pointerdown",e=>{
+  e.preventDefault();press(key);
+ });
+ for(const event of ["pointerup","pointerleave","pointercancel"]){
+  b.addEventListener(event,()=>release(key));
+ }
+}
+bindButton("left","arrowleft");
+bindButton("right","arrowright");
+bindButton("jump"," ");
+
+
+function update(){
+ const oldX=player.position.x;
+ const oldY=player.position.y;
+
+ const playerHeight=2.3;
+ const playerWidth=0.38;
+
+ // Управление
+ let moveX=0;
+
+ if(keys.a||keys.arrowleft)moveX-=speed;
+ if(keys.d||keys.arrowright)moveX+=speed;
+
+ // Прыжок
+ if((keys[" "]||keys.arrowup||keys.w)&&grounded){
+  vy=jumpPower;
+  grounded=false;
+ }
+
+ // Поворот
+ if(moveX<0)player.rotation.y=-0.18;
+ if(moveX>0)player.rotation.y=0.18;
+
+ // Все твёрдые объекты
+ const obstacles=[];
+
+ for(const p of platforms){
+  obstacles.push({
+   left:p.x-p.w/2,
+   right:p.x+p.w/2,
+   bottom:p.top-0.9,
+   top:p.top
+  });
+ }
+
+ for(const b of blocks){
+  obstacles.push({
+   left:b.x-0.575,
+   right:b.x+0.575,
+   bottom:b.y-0.575,
+   top:b.y+0.575
+  });
+ }
+
+ // Столкновения по горизонтали
+ player.position.x=oldX+moveX;
+
+ for(const o of obstacles){
+  const overlapY=
+   oldY<o.top &&
+   oldY+playerHeight>o.bottom;
+
+  if(!overlapY)continue;
+
+  if(
+   moveX>0 &&
+   oldX+playerWidth<=o.left &&
+   player.position.x+playerWidth>o.left
+  ){
+   player.position.x=o.left-playerWidth;
+  }
+
+  if(
+   moveX<0 &&
+   oldX-playerWidth>=o.right &&
+   player.position.x-playerWidth<o.right
+  ){
+   player.position.x=o.right+playerWidth;
+  }
+ }
+
+ // Движение по вертикали
+ const dy=vy;
+ const nextY=oldY+dy;
+
+ player.position.y=nextY;
+ grounded=false;
+
+ // Столкновения сверху и снизу
+ for(const o of obstacles){
+  const overlapX=
+   player.position.x+playerWidth>o.left &&
+   player.position.x-playerWidth<o.right;
+
+  if(!overlapX)continue;
+
+  // Удар головой снизу
+  if(
+   dy>0 &&
+   oldY+playerHeight<=o.bottom &&
+   nextY+playerHeight>=o.bottom
+  ){
+   player.position.y=o.bottom-playerHeight;
+   vy=0;
+   break;
+  }
+
+  // Приземление сверху
+  if(
+   dy<=0 &&
+   oldY>=o.top &&
+   nextY<=o.top
+  ){
+   player.position.y=o.top;
+   vy=0;
+   grounded=true;
+   break;
+  }
+ }
+
+ // Гравитация
+ if(!grounded && player.position.y===nextY){
+  vy-=gravity;
+ }
+
+ // Если персонаж упал
+ if(player.position.y < -8){
+  player.position.set(-3,0,0);
+  vy=0;
+  grounded=false;
+ }
+
+ // Сбор монет
+ 
+ // Сбор монет
+ for(const coin of coins){
+  if(
+   coin.visible &&
+   player.position.distanceTo(coin.position)<1.25
+  ){
+   coin.visible=false;
+   score++;
+   document.querySelector("#score").textContent=score;
+  }
+ }
+
+ // Передача координат другим игрокам
+ socket.emit("playerMove", {
+  x: player.position.x,
+  y: player.position.y
+ });
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+ update();
+
+ // Анимация монет
+ for(const coin of coins)coin.rotation.y+=0.045;
+
+ // Лёгкое движение персонажа
+ if(!grounded)player.rotation.z=Math.sin(Date.now()*0.009)*0.07;
+ else player.rotation.z=0;
+
+ // Камера следует за игроком
+ camera.position.x+=(player.position.x-camera.position.x)*0.055;
+ camera.lookAt(camera.position.x,2,0);
+
+ renderer.render(scene,camera);
+}
+animate();
+
+
+
+window.addEventListener("resize",()=>{
+ const w=Math.min(window.innerWidth*0.96,1100);
+ const h=w*0.56;
+ renderer.setSize(w,h,false);
+ camera.aspect=w/h;
+ camera.updateProjectionMatrix();
+});
+</script>
+</body>
+</html>
+
